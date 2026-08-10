@@ -7,10 +7,54 @@ const chargingStationSchema = new mongoose.Schema({
   longitude: { type: Number, required: true },
   distance: { type: Number },
   portTypes: {
-    type1: { total: { type: Number, default: 0 }, available: { type: Number, default: 0 } },
-    type2: { total: { type: Number, default: 0 }, available: { type: Number, default: 0 } },
-    ccs: { total: { type: Number, default: 0 }, available: { type: Number, default: 0 } },
-    chademo: { total: { type: Number, default: 0 }, available: { type: Number, default: 0 } }
+    type1: {
+      total: { type: Number, default: 0 },
+      available: { type: Number, default: 0 },
+      locks: [
+        {
+          reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PortReservation' },
+          portNumber: Number,
+          reservedAt: Date,
+          expiresAt: Date
+        }
+      ]
+    },
+    type2: {
+      total: { type: Number, default: 0 },
+      available: { type: Number, default: 0 },
+      locks: [
+        {
+          reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PortReservation' },
+          portNumber: Number,
+          reservedAt: Date,
+          expiresAt: Date
+        }
+      ]
+    },
+    ccs: {
+      total: { type: Number, default: 0 },
+      available: { type: Number, default: 0 },
+      locks: [
+        {
+          reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PortReservation' },
+          portNumber: Number,
+          reservedAt: Date,
+          expiresAt: Date
+        }
+      ]
+    },
+    chademo: {
+      total: { type: Number, default: 0 },
+      available: { type: Number, default: 0 },
+      locks: [
+        {
+          reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PortReservation' },
+          portNumber: Number,
+          reservedAt: Date,
+          expiresAt: Date
+        }
+      ]
+    }
   },
   portsAvailable: {
     type: Number,

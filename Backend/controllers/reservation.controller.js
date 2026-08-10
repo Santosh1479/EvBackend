@@ -9,12 +9,44 @@ const CHARGER_AVAILABILITY = {
   chademo: 1
 };
 
+const LOCK_DURATION_MS = 20 * 60 * 1000;
+
+const pruneExpiredLocks = (station) => {
+  const now = new Date();
+  let changed = false;
+
+  for (const typeKey of Object.keys(station.portTypes)) {
+    const portType = station.portTypes[typeKey];
+    if (!portType || !Array.isArray(portType.locks)) continue;
+
+    const activeLocks = portType.locks.filter((lock) => lock.expiresAt > now);
+    const expiredCount = portType.locks.length - activeLocks.length;
+    if (expiredCount > 0) {
+      portType.locks = activeLocks;
+      portType.available = Math.min(portType.total, (portType.available || 0) + expiredCount);
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    station.portsAvailable = Object.values(station.portTypes).reduce(
+      (sum, type) => sum + (type.available || 0),
+      0
+    );
+  }
+  return changed;
+};
+
 module.exports.reservePort = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const { stationId, chargerType } = req.body;
+    const { stationId, chargerType, reservedAt } = req.body;
+    const userId = req.user?._id || null;
 
     // Validate input
+    if (!userId) {
+      return res.status(401).json({ message: 'Authentication required to reserve a port' });
+    }
+
     if (!stationId || !chargerType) {
       return res.status(400).json({ message: 'Missing required fields' });
     }
@@ -23,25 +55,15 @@ module.exports.reservePort = async (req, res) => {
       return res.status(400).json({ message: 'Invalid charger type' });
     }
 
-    // Check if user exists and get subscription status
     const user = await userModel.findById(userId);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // Check if user is subscribed
-    if (!user.subscription || !user.subscription.isSubscribed) {
+    if (user.reservation?.status === 'active' && user.reservation.expiresAt > new Date()) {
       return res.status(403).json({
-        message: 'You must have an active subscription to reserve a port',
-        requiresSubscription: true
-      });
-    }
-
-    // Check if subscription has expired
-    if (user.subscription.expiryDate < new Date()) {
-      return res.status(403).json({
-        message: 'Your subscription has expired',
-        requiresSubscription: true
+        message: 'You already have an active reservation. Cancel it or wait until it expires before reserving another port.',
+        reservation: user.reservation
       });
     }
 
@@ -51,17 +73,14 @@ module.exports.reservePort = async (req, res) => {
       return res.status(404).json({ message: 'Charging station not found' });
     }
 
-    // Check availability - count active reservations for this charger type
-    const activeReservations = await PortReservation.countDocuments({
-      stationId,
-      chargerType,
-      status: 'active',
-      expiresAt: { $gt: new Date() }
-    });
+    pruneExpiredLocks(station);
 
-    const availablePorts = CHARGER_AVAILABILITY[chargerType];
+    const stationPort = station.portTypes?.[chargerType];
+    if (!stationPort) {
+      return res.status(400).json({ message: `Charger type ${chargerType} is not supported by the station` });
+    }
 
-    if (activeReservations >= availablePorts) {
+    if (stationPort.available <= 0) {
       return res.status(409).json({
         message: `No ${chargerType} ports available at this station`,
         availablePorts: 0,
@@ -69,30 +88,64 @@ module.exports.reservePort = async (req, res) => {
       });
     }
 
-    // Create reservation
-    const portNumber = activeReservations + 1;
+    const reservedAtDate = reservedAt ? new Date(reservedAt) : new Date();
+    const expiresAt = new Date(reservedAtDate.getTime() + LOCK_DURATION_MS);
+    const portNumber = stationPort.total - stationPort.available + 1;
+
+    // Create reservation and lock one port
     const reservation = new PortReservation({
-      userId,
+      userId: user._id,
       stationId,
       chargerType,
       portNumber,
-      expiresAt: new Date(Date.now() + 60 * 60 * 1000) // 1 hour reservation
+      reservedAt: reservedAtDate,
+      expiresAt
     });
 
     await reservation.save();
 
+    // Update user profile with active reservation
+    user.reservation = {
+      reservationId: reservation._id,
+      stationId: reservation.stationId,
+      chargerType: reservation.chargerType,
+      portNumber: reservation.portNumber,
+      reservedAt: reservation.reservedAt,
+      expiresAt: reservation.expiresAt,
+      status: 'active'
+    };
+    await user.save();
+
+    station.portTypes[chargerType].available = Math.max(0, stationPort.available - 1);
+    station.portTypes[chargerType].locks = station.portTypes[chargerType].locks || [];
+    station.portTypes[chargerType].locks.push({
+      reservationId: reservation._id,
+      portNumber,
+      reservedAt: reservedAtDate,
+      expiresAt,
+      occupied: false,
+      lastSeenAt: null
+    });
+    station.portsAvailable = Object.values(station.portTypes).reduce(
+      (sum, type) => sum + (type.available || 0),
+      0
+    );
+    station.updatedAt = new Date();
+    await station.save();
+
     res.status(201).json({
       success: true,
-      message: 'Port reserved successfully',
+      message: 'Port reserved and locked successfully',
       reservation: {
         reservationId: reservation._id,
         chargerType,
-        portNumber,
+        portNumber: reservation.portNumber,
         reservedAt: reservation.reservedAt,
         expiresAt: reservation.expiresAt
       }
     });
   } catch (error) {
+    console.error('reservePort error', error);
     res.status(500).json({ message: 'Error reserving port', error: error.message });
   }
 };
@@ -105,6 +158,16 @@ module.exports.getAvailablePorts = async (req, res) => {
       return res.status(400).json({ message: 'Station ID required' });
     }
 
+    const station = await ChargingStation.findById(stationId);
+    if (!station) {
+      return res.status(404).json({ message: 'Charging station not found' });
+    }
+
+    const changed = pruneExpiredLocks(station);
+    if (changed) {
+      await station.save();
+    }
+
     const availablePorts = {};
 
     for (const chargerType of Object.keys(CHARGER_AVAILABILITY)) {
@@ -115,11 +178,11 @@ module.exports.getAvailablePorts = async (req, res) => {
         expiresAt: { $gt: new Date() }
       });
 
-      const total = CHARGER_AVAILABILITY[chargerType];
-      const available = total - activeReservations;
+      const stationPort = station.portTypes?.[chargerType] || { total: 0, available: 0 };
+      const available = stationPort.available;
 
       availablePorts[chargerType] = {
-        total,
+        total: stationPort.total,
         reserved: activeReservations,
         available: Math.max(0, available)
       };
@@ -134,9 +197,112 @@ module.exports.getAvailablePorts = async (req, res) => {
   }
 };
 
+module.exports.getStationReservations = async (req, res) => {
+  try {
+    const { stationId } = req.query;
+
+    if (!stationId) {
+      return res.status(400).json({ message: 'Station ID required' });
+    }
+
+    const station = await ChargingStation.findById(stationId);
+    if (!station) {
+      return res.status(404).json({ message: 'Charging station not found' });
+    }
+
+    const changed = pruneExpiredLocks(station);
+    if (changed) {
+      await station.save();
+    }
+
+    const reservations = await PortReservation.find({
+      stationId,
+      status: 'active',
+      expiresAt: { $gt: new Date() }
+    }).sort({ reservedAt: -1 });
+
+    res.status(200).json({
+      success: true,
+      stationId,
+      activeReservations: reservations.map((reservation) => ({
+        reservationId: reservation._id,
+        chargerType: reservation.chargerType,
+        portNumber: reservation.portNumber,
+        reservedAt: reservation.reservedAt,
+        expiresAt: reservation.expiresAt,
+        userId: reservation.userId
+      }))
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Error fetching station reservations', error: error.message });
+  }
+};
+
+module.exports.updatePortUsage = async (req, res) => {
+  try {
+    const { stationId, chargerType, portNumber, occupied, reservationId } = req.body;
+
+    if (!stationId || !chargerType || portNumber === undefined || occupied === undefined) {
+      return res.status(400).json({ message: 'stationId, chargerType, portNumber, and occupied are required' });
+    }
+
+    const station = await ChargingStation.findById(stationId);
+    if (!station) {
+      return res.status(404).json({ message: 'Charging station not found' });
+    }
+
+    const changed = pruneExpiredLocks(station);
+    if (changed) {
+      await station.save();
+    }
+
+    const portType = station.portTypes?.[chargerType];
+    if (!portType) {
+      return res.status(400).json({ message: `Charger type ${chargerType} is not supported by the station` });
+    }
+
+    const now = new Date();
+    const lock = (reservationId
+      ? portType.locks.find((lock) => lock.reservationId?.toString() === reservationId)
+      : portType.locks.find((lock) => lock.portNumber === portNumber && lock.expiresAt > now)
+    );
+
+    if (!lock) {
+      return res.status(404).json({ message: 'Locked port not found' });
+    }
+
+    lock.occupied = occupied;
+    lock.lastSeenAt = now;
+
+    if (!occupied && lock.expiresAt <= now) {
+      const expiredIndex = portType.locks.findIndex((item) => item.reservationId?.toString() === lock.reservationId?.toString());
+      if (expiredIndex >= 0) {
+        portType.locks.splice(expiredIndex, 1);
+        portType.available = Math.min(portType.total, (portType.available || 0) + 1);
+      }
+    }
+
+    station.portsAvailable = Object.values(station.portTypes).reduce(
+      (sum, type) => sum + (type.available || 0),
+      0
+    );
+    station.updatedAt = new Date();
+    await station.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Port occupancy updated',
+      lock
+    });
+  } catch (error) {
+    console.error('updatePortUsage error', error);
+    res.status(500).json({ message: 'Error updating port usage', error: error.message });
+  }
+};
+
 module.exports.cancelReservation = async (req, res) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user?._id || null;
     const { reservationId } = req.body;
 
     if (!reservationId) {
@@ -149,13 +315,55 @@ module.exports.cancelReservation = async (req, res) => {
       return res.status(404).json({ message: 'Reservation not found' });
     }
 
-    // Check if user owns the reservation
-    if (reservation.userId.toString() !== userId.toString()) {
+    if (userId && reservation.userId && reservation.userId.toString() !== userId.toString()) {
       return res.status(403).json({ message: 'Unauthorized' });
+    }
+
+    if (reservation.status !== 'active') {
+      return res.status(400).json({ message: 'Reservation is not active' });
+    }
+
+    // Check if reservation has expired (cannot cancel after 20 minutes)
+    const now = new Date();
+    if (now > reservation.expiresAt) {
+      return res.status(410).json({ message: 'Reservation has expired. Cancellation is no longer available.' });
     }
 
     reservation.status = 'cancelled';
     await reservation.save();
+
+    // Clear reservation from user profile if user exists
+    if (reservation.userId) {
+      const user = await userModel.findById(reservation.userId);
+      if (user && user.reservation) {
+        const matchesReservationId = user.reservation.reservationId?.toString() === reservationId;
+        const matchesStationAndPort = user.reservation.stationId?.toString() === reservation.stationId?.toString() &&
+          user.reservation.portNumber === reservation.portNumber;
+
+        if (matchesReservationId || matchesStationAndPort) {
+          user.reservation = null;
+          await user.save();
+        }
+      }
+    }
+
+    const station = await ChargingStation.findById(reservation.stationId);
+    if (station) {
+      const portType = station.portTypes?.[reservation.chargerType];
+      if (portType && Array.isArray(portType.locks)) {
+        const lockIndex = portType.locks.findIndex((lock) => lock.reservationId?.toString() === reservationId);
+        if (lockIndex >= 0) {
+          portType.locks.splice(lockIndex, 1);
+          portType.available = Math.min(portType.total, (portType.available || 0) + 1);
+          station.portsAvailable = Object.values(station.portTypes).reduce(
+            (sum, type) => sum + (type.available || 0),
+            0
+          );
+          station.updatedAt = new Date();
+          await station.save();
+        }
+      }
+    }
 
     res.status(200).json({
       success: true,

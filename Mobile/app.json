@@ -1,0 +1,82 @@
+{
+  "expo": {
+    "name": "EVUser",
+    "slug": "evuser",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./icons/playstore.png",
+    "scheme": "evuser",
+    "userInterfaceStyle": "automatic",
+   "newArchEnabled":true,
+    "owner": "evuser",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.evuser.evuser",
+      "icon": "./icons/playstore.png",
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
+    },
+    "android": {
+      "package": "com.evuser.evuser",
+      "versionCode": 1,
+      "icon": "./icons/playstore.png",
+      "adaptiveIcon": {
+        "foregroundImage": "./icons/playstore.png",
+        "backgroundColor": "#ffffff"
+      },
+      "notification": {
+        "icon": "./notification/playstore.png",
+        "color": "#5D0E10"
+      },
+      "predictiveBackGestureEnabled": false,
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
+    },
+    "web": {
+      "favicon": "./icons/playstore.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./icons/playstore.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff",
+          "dark": {
+            "backgroundColor": "#000000"
+          }
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./notification/playstore.png",
+          "color": "#5D0E10"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "APP_ENV": "production",
+      "API_BASE_URL_DEV": "http://localhost:3000/",
+      "API_BASE_URL_PROD": "http://localhost:3000/",
+      "API_BASE_URL_PROD_ANDROID": "http://localhost:3000/",
+      "firebase": {
+        "projectId": "evuser-4e849",
+        "appId": "1:42139935400:android:162267ce520f599dbd589d",
+        "apiKey": "AIzaSyD-qf6V2X0hy91cwYTmhe_qUeptdd-YFA0",
+        "authDomain": "evuser-4e849.firebaseapp.com",
+        "databaseURL": "https://evuser-4e849.firebaseio.com",
+        "messagingSenderId": "42139935400"
+      },
+      "router": {}
+    }
+  }
+}

@@ -21,7 +21,17 @@ module.exports.authUser = async (req, res, next) => {
     try {
 
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        const user = await userModel.findById(decoded._id)
+        const user = await userModel.findById(decoded._id).populate('reservation.stationId');
+
+        if (!user) {
+          return res.status(401).json({ message: 'Unauthorized' });
+        }
+
+        const now = new Date();
+        if (user.reservation?.status === 'active' && user.reservation.expiresAt && user.reservation.expiresAt <= now) {
+          user.reservation.status = 'expired';
+          await user.save();
+        }
 
         req.user = user;
 

@@ -53,6 +53,28 @@ const userSchema=new mongoose.Schema({
             type:Boolean,
             default:false
         }
+    },
+    reservation: {
+      reservationId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'PortReservation'
+      },
+      stationId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'ChargingStation'
+      },
+      chargerType: {
+        type: String,
+        enum: ['type1', 'type2', 'ccs', 'chademo']
+      },
+      portNumber: Number,
+      reservedAt: Date,
+      expiresAt: Date,
+      status: {
+        type: String,
+        enum: ['active', 'completed', 'expired', 'cancelled'],
+        default: 'active'
+      }
     }
 })
 
