@@ -47,7 +47,7 @@ const Home = () => {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.header}>
-        <Image source={require('../../icons/playstore.png')} style={styles.logo} />
+        <Image source={require('../../icons/evstation.png')} style={styles.logo} />
       </View>
 
       {profile?.reservation?.status === 'active' && new Date(profile.reservation.expiresAt) > new Date() && (

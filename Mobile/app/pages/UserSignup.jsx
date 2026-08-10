@@ -31,7 +31,7 @@ const UserSignup = () => {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Image source={require('../../icons/playstore.png')} style={styles.logo} />
+      <Image source={require('../../icons/evstation.png')} style={styles.logo} />
       <View>
         <Text style={styles.label}>Enter your Name</Text>
         <TextInput placeholder="First-name" value={firstname} onChangeText={setFirstname} style={styles.input} />

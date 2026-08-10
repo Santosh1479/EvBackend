@@ -29,7 +29,7 @@ const UserLogin = () => {
 
   return (
     <View style={styles.container}>
-      <Image source={require('../../icons/playstore.png')} style={styles.logo} />
+      <Image source={require('../../icons/evstation.png')} style={styles.logo} />
       <View>
         <Text style={styles.label}>What's your Email</Text>
         <TextInput value={email} onChangeText={setEmail} style={styles.input} keyboardType="email-address" autoCapitalize="none" />

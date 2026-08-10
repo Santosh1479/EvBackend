@@ -4,7 +4,7 @@
     "slug": "evuser",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./icons/playstore.png",
+    "icon": "./icons/evstation.png",
     "scheme": "evuser",
     "userInterfaceStyle": "automatic",
    "newArchEnabled":true,
@@ -12,7 +12,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.evuser.evuser",
-      "icon": "./icons/playstore.png",
+      "icon": "./icons/evstation.png",
       "runtimeVersion": {
         "policy": "appVersion"
       }
@@ -20,13 +20,13 @@
     "android": {
       "package": "com.evuser.evuser",
       "versionCode": 1,
-      "icon": "./icons/playstore.png",
+      "icon": "./icons/evstation.png",
       "adaptiveIcon": {
-        "foregroundImage": "./icons/playstore.png",
+        "foregroundImage": "./icons/evstation.png",
         "backgroundColor": "#ffffff"
       },
       "notification": {
-        "icon": "./notification/playstore.png",
+        "icon": "./notification/evstation.png",
         "color": "#5D0E10"
       },
       "predictiveBackGestureEnabled": false,
@@ -35,14 +35,14 @@
       }
     },
     "web": {
-      "favicon": "./icons/playstore.png"
+      "favicon": "./icons/evstation.png"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "image": "./icons/playstore.png",
+          "image": "./icons/evstation.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#ffffff",
@@ -54,7 +54,7 @@
       [
         "expo-notifications",
         {
-          "icon": "./notification/playstore.png",
+          "icon": "./notification/evstation.png",
           "color": "#5D0E10"
         }
       ]

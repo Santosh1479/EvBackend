@@ -6,7 +6,7 @@ const Start = () => {
   const router = useRouter();
   return (
     <View style={styles.container}>
-      <Image source={require('../../icons/playstore.png')} style={styles.logo} />
+      <Image source={require('../../icons/evstation.png')} style={styles.logo} />
       <View style={styles.card}>
         <Text style={styles.title}>Get Started</Text>
         <TouchableOpacity style={styles.btn} onPress={() => router.push('/Login')}>
