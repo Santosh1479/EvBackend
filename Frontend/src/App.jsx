@@ -6,7 +6,7 @@ import UserSignup from "./pages/UserSignup";
 import Home from "./pages/Home";
 import UserProtectWrapper from "./pages/UserProtectWrapper";
 import UserLogout from "./pages/UserLogout";
-import Page from "./pages/page";
+import Page from "./pages/Page";
 import StationDetails from "./pages/StationDetails";
 
 const App = () => {

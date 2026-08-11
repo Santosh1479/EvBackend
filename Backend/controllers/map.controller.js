@@ -3,6 +3,18 @@ const { validationResult } = require('express-validator');
 const ChargingStation = require('../models/chargingStation.model');
 const haversine = require('haversine-distance');
 
+const normalizeStationPortTypes = (stationObj) => {
+    if (!stationObj?.portTypes) return;
+    const now = new Date();
+
+    for (const [typeKey, portType] of Object.entries(stationObj.portTypes)) {
+        if (!portType) continue;
+        const locks = Array.isArray(portType.locks) ? portType.locks : [];
+        const activeLocks = locks.filter(lock => lock.expiresAt ? new Date(lock.expiresAt) > now : true);
+        portType.available = Math.max(0, (portType.total || 0) - activeLocks.length);
+    }
+};
+
 module.exports.getNearestLocations = async (req, res, next) => {
     try {
         const { origin } = req.query;
@@ -20,6 +32,7 @@ module.exports.getNearestLocations = async (req, res, next) => {
             console.log(`Station: ${station.name}, Distance: ${distance}`);
 
             const stationObj = station.toObject();
+            normalizeStationPortTypes(stationObj);
             
             // Calculate total available ports from portTypes
             const totalAvailable = Object.values(stationObj.portTypes || {}).reduce(
@@ -107,6 +120,7 @@ module.exports.getStations = async (req, res, next) => {
         
         const stationsWithCalculated = stations.map(station => {
             const stationObj = station.toObject();
+            normalizeStationPortTypes(stationObj);
             
             // Calculate total available ports from portTypes
             const totalAvailable = Object.values(stationObj.portTypes || {}).reduce(
@@ -168,6 +182,7 @@ module.exports.getStationById = async (req, res, next) => {
         }
 
         const stationObj = station.toObject();
+        normalizeStationPortTypes(stationObj);
         
         // Calculate total available ports from portTypes
         const totalAvailable = Object.values(stationObj.portTypes || {}).reduce(

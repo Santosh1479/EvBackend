@@ -38,7 +38,6 @@ router.post('/save-station',
 );
 
 router.get('/get-stations',
-    authMiddleware.authUser,
     mapController.getStations
 );
 
@@ -57,7 +56,6 @@ router.post('/update-port-availability',
 );
 
 router.get('/get-station/:stationId',
-    authMiddleware.authUser,
     mapController.getStationById
 );
 

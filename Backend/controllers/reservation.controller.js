@@ -120,6 +120,7 @@ module.exports.reservePort = async (req, res) => {
     station.portTypes[chargerType].locks = station.portTypes[chargerType].locks || [];
     station.portTypes[chargerType].locks.push({
       reservationId: reservation._id,
+      userId: user._id,
       portNumber,
       reservedAt: reservedAtDate,
       expiresAt,
@@ -138,6 +139,7 @@ module.exports.reservePort = async (req, res) => {
       message: 'Port reserved and locked successfully',
       reservation: {
         reservationId: reservation._id,
+        userId: reservation.userId,
         chargerType,
         portNumber: reservation.portNumber,
         reservedAt: reservation.reservedAt,

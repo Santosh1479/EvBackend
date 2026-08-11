@@ -13,9 +13,12 @@ const chargingStationSchema = new mongoose.Schema({
       locks: [
         {
           reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PortReservation' },
+          userId: { type: mongoose.Schema.Types.ObjectId, ref: 'user' },
           portNumber: Number,
           reservedAt: Date,
-          expiresAt: Date
+          expiresAt: Date,
+          occupied: { type: Boolean, default: false },
+          lastSeenAt: Date
         }
       ]
     },
@@ -25,9 +28,12 @@ const chargingStationSchema = new mongoose.Schema({
       locks: [
         {
           reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PortReservation' },
+          userId: { type: mongoose.Schema.Types.ObjectId, ref: 'user' },
           portNumber: Number,
           reservedAt: Date,
-          expiresAt: Date
+          expiresAt: Date,
+          occupied: { type: Boolean, default: false },
+          lastSeenAt: Date
         }
       ]
     },
@@ -37,9 +43,12 @@ const chargingStationSchema = new mongoose.Schema({
       locks: [
         {
           reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PortReservation' },
+          userId: { type: mongoose.Schema.Types.ObjectId, ref: 'user' },
           portNumber: Number,
           reservedAt: Date,
-          expiresAt: Date
+          expiresAt: Date,
+          occupied: { type: Boolean, default: false },
+          lastSeenAt: Date
         }
       ]
     },
@@ -49,9 +58,12 @@ const chargingStationSchema = new mongoose.Schema({
       locks: [
         {
           reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PortReservation' },
+          userId: { type: mongoose.Schema.Types.ObjectId, ref: 'user' },
           portNumber: Number,
           reservedAt: Date,
-          expiresAt: Date
+          expiresAt: Date,
+          occupied: { type: Boolean, default: false },
+          lastSeenAt: Date
         }
       ]
     }
