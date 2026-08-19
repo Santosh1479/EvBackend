@@ -4,11 +4,88 @@ import { Link } from 'react-router-dom'
 const Start = () => {
   const callStationEndpoint = async () => {
     try {
-      const response = await fetch('http://localhost:3000/maps/get-station/68bfe3cb4939f7e3e2820c77');
+      console.log("Testing station endpoint...");
+      const response = await fetch('http://10.78.27.140:3000/maps/get-station/68bfe3cb4939f7e3e2820c77');
+      
+      if (!response.ok) {
+        console.error(`API Error: ${response.status} ${response.statusText}`);
+        alert(`API Error: ${response.status} ${response.statusText}`);
+        return;
+      }
+
       const data = await response.json();
-      console.log('Station endpoint response:', data);
+      console.log('GET response:', data);
+      alert(`Station loaded:\n\nName: ${data.name}\nPorts Available: ${data.portsAvailable}\nCoordinates: ${data.latitude}, ${data.longitude}`);
     } catch (error) {
       console.error('Station endpoint error:', error);
+      alert(`Error: ${error.message}`);
+    }
+  };
+
+  const testUpdateStation = async () => {
+    try {
+      const payload = {
+        "stationId": "68bfe3cb4939f7e3e2820c77",
+        "name": "Kormangala",
+        "latitude": 12.934533,
+        "longitude": 77.626579,
+        "portsAvailable": 0,
+        "portTypes": {
+          "type1": {
+            "total": 1,
+            "available": 0,
+            "locks": []
+          },
+          "type2": {
+            "total": 1,
+            "available": 0,
+            "locks": []
+          }
+        },
+        "ports": {
+          "port1": {
+            "portNumber": 1,
+            "chargerType": "type1",
+            "voltage": 2.5,
+            "current": 0.1,
+            "used": false,
+            "available": true,
+            "reserved": false
+          },
+          "port2": {
+            "portNumber": 2,
+            "chargerType": "type2",
+            "voltage": 2.4,
+            "current": 0.35,
+            "used": true,
+            "available": false,
+            "reserved": false
+          }
+        }
+      };
+
+      console.log("Sending update payload:", payload);
+
+      const response = await fetch('http://10.78.27.140:3000/maps/update-stations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (!response.ok) {
+        console.error(`Update failed: ${response.status}`);
+        alert(`Update error: ${response.status}`);
+        return;
+      }
+
+      const result = await response.json();
+      console.log('Update response:', result);
+      alert(`✅ Station updated!\n\nTotal ports: ${result.portsAvailable}\nType1: ${result.portTypes.type1.available}\nType2: ${result.portTypes.type2.available}`);
+    } catch (error) {
+      console.error('Update error:', error);
+      alert(`Error: ${error.message}`);
     }
   };
 
@@ -24,7 +101,13 @@ const Start = () => {
               onClick={callStationEndpoint}
               className='mt-4 w-full rounded-lg bg-slate-800 px-4 py-3 text-white text-base font-semibold hover:bg-slate-900'
             >
-              Test station endpoint
+              Test get station
+            </button>
+            <button
+              onClick={testUpdateStation}
+              className='mt-3 w-full rounded-lg bg-blue-600 px-4 py-3 text-white text-base font-semibold hover:bg-blue-700'
+            >
+              Test update station (like ESP32)
             </button>
         </div>
     </div>

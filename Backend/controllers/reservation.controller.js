@@ -42,6 +42,8 @@ module.exports.reservePort = async (req, res) => {
     const { stationId, chargerType, reservedAt } = req.body;
     const userId = req.user?._id || null;
 
+    console.log('📌 RESERVE REQUEST:', { stationId, chargerType, userId });
+
     // Validate input
     if (!userId) {
       return res.status(401).json({ message: 'Authentication required to reserve a port' });
@@ -80,6 +82,8 @@ module.exports.reservePort = async (req, res) => {
       return res.status(400).json({ message: `Charger type ${chargerType} is not supported by the station` });
     }
 
+    console.log(`🔌 Station ${stationId} - ${chargerType}: ${stationPort.available}/${stationPort.total} available`);
+
     if (stationPort.available <= 0) {
       return res.status(409).json({
         message: `No ${chargerType} ports available at this station`,
@@ -99,10 +103,12 @@ module.exports.reservePort = async (req, res) => {
       chargerType,
       portNumber,
       reservedAt: reservedAtDate,
-      expiresAt
+      expiresAt,
+      status: 'active'
     });
 
     await reservation.save();
+    console.log('✅ Reservation saved:', reservation._id);
 
     // Update user profile with active reservation
     user.reservation = {
@@ -115,6 +121,7 @@ module.exports.reservePort = async (req, res) => {
       status: 'active'
     };
     await user.save();
+    console.log('✅ User profile updated with reservation');
 
     station.portTypes[chargerType].available = Math.max(0, stationPort.available - 1);
     station.portTypes[chargerType].locks = station.portTypes[chargerType].locks || [];
@@ -127,12 +134,25 @@ module.exports.reservePort = async (req, res) => {
       occupied: false,
       lastSeenAt: null
     });
+    
+    // Mark portTypes as modified so Mongoose saves the changes
+    station.markModified('portTypes');
+    
     station.portsAvailable = Object.values(station.portTypes).reduce(
       (sum, type) => sum + (type.available || 0),
       0
     );
     station.updatedAt = new Date();
-    await station.save();
+    
+    const savedStation = await station.save();
+    
+    if (!savedStation) {
+      throw new Error('Failed to save station to database');
+    }
+    
+    console.log(`✅ Station ${stationId} database saved successfully`);
+    console.log(`✅ Station ${stationId} updated - ${chargerType} now has ${station.portTypes[chargerType].available}/${station.portTypes[chargerType].total} available`);
+    console.log(`📊 Total ports available: ${station.portsAvailable}`);
 
     res.status(201).json({
       success: true,
@@ -140,10 +160,12 @@ module.exports.reservePort = async (req, res) => {
       reservation: {
         reservationId: reservation._id,
         userId: reservation.userId,
+        stationId: reservation.stationId,
         chargerType,
         portNumber: reservation.portNumber,
         reservedAt: reservation.reservedAt,
-        expiresAt: reservation.expiresAt
+        expiresAt: reservation.expiresAt,
+        status: 'active'
       }
     });
   } catch (error) {
@@ -167,10 +189,9 @@ module.exports.getAvailablePorts = async (req, res) => {
 
     const changed = pruneExpiredLocks(station);
     if (changed) {
+      station.markModified('portTypes');
       await station.save();
     }
-
-    const availablePorts = {};
 
     for (const chargerType of Object.keys(CHARGER_AVAILABILITY)) {
       const activeReservations = await PortReservation.countDocuments({
@@ -214,6 +235,7 @@ module.exports.getStationReservations = async (req, res) => {
 
     const changed = pruneExpiredLocks(station);
     if (changed) {
+      station.markModified('portTypes');
       await station.save();
     }
 
@@ -255,6 +277,7 @@ module.exports.updatePortUsage = async (req, res) => {
 
     const changed = pruneExpiredLocks(station);
     if (changed) {
+      station.markModified('portTypes');
       await station.save();
     }
 
@@ -284,6 +307,9 @@ module.exports.updatePortUsage = async (req, res) => {
       }
     }
 
+    // Mark portTypes as modified so Mongoose saves the changes
+    station.markModified('portTypes');
+
     station.portsAvailable = Object.values(station.portTypes).reduce(
       (sum, type) => sum + (type.available || 0),
       0
@@ -306,6 +332,8 @@ module.exports.cancelReservation = async (req, res) => {
   try {
     const userId = req.user?._id || null;
     const { reservationId } = req.body;
+
+    console.log('🗑️ CANCEL REQUEST:', { reservationId, userId });
 
     if (!reservationId) {
       return res.status(400).json({ message: 'Reservation ID required' });
@@ -333,6 +361,7 @@ module.exports.cancelReservation = async (req, res) => {
 
     reservation.status = 'cancelled';
     await reservation.save();
+    console.log('✅ Reservation cancelled:', reservationId);
 
     // Clear reservation from user profile if user exists
     if (reservation.userId) {
@@ -345,6 +374,7 @@ module.exports.cancelReservation = async (req, res) => {
         if (matchesReservationId || matchesStationAndPort) {
           user.reservation = null;
           await user.save();
+          console.log('✅ User profile cleared');
         }
       }
     }
@@ -357,12 +387,18 @@ module.exports.cancelReservation = async (req, res) => {
         if (lockIndex >= 0) {
           portType.locks.splice(lockIndex, 1);
           portType.available = Math.min(portType.total, (portType.available || 0) + 1);
+          
+          // Mark portTypes as modified so Mongoose saves the changes
+          station.markModified('portTypes');
+          
           station.portsAvailable = Object.values(station.portTypes).reduce(
             (sum, type) => sum + (type.available || 0),
             0
           );
           station.updatedAt = new Date();
           await station.save();
+          console.log(`✅ Station ${reservation.stationId} database saved after cancellation`);
+          console.log(`✅ Station ${reservation.stationId} updated - ${reservation.chargerType} now has ${portType.available}/${portType.total} available`);
         }
       }
     }
@@ -372,6 +408,7 @@ module.exports.cancelReservation = async (req, res) => {
       message: 'Reservation cancelled successfully'
     });
   } catch (error) {
+    console.error('❌ cancelReservation error', error);
     res.status(500).json({ message: 'Error cancelling reservation', error: error.message });
   }
 };

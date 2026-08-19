@@ -28,6 +28,7 @@ const StationDetails = () => {
   const [remainingTime, setRemainingTime] = useState(null);
   const [isExpired, setIsExpired] = useState(false);
   const [isManageMode, setIsManageMode] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const calculateDistanceKm = (lat1, lon1, lat2, lon2) => {
     const toRad = (value) => (value * Math.PI) / 180;
@@ -60,8 +61,12 @@ const StationDetails = () => {
   const fetchUserReservation = async () => {
     try {
       const token = localStorage.getItem("token");
-      if (!token) return;
+      if (!token) {
+        console.log("⚠️ No token found - skipping reservation check");
+        return;
+      }
 
+      console.log("📡 Fetching user profile for reservations...");
       const { data } = await axios.get(
         "http://localhost:3000/users/profile",
         {
@@ -71,26 +76,28 @@ const StationDetails = () => {
         }
       );
 
+      console.log("✅ User profile received:", data);
+
       if (data.reservation && data.reservation.status === "active") {
         const expiresAt = new Date(data.reservation.expiresAt);
         const now = new Date();
         
         if (expiresAt > now) {
+          console.log("✅ Active reservation found:", data.reservation);
           setActiveReservation(data.reservation);
           setReservationId(data.reservation._id || data.reservation.reservationId);
           setIsExpired(false);
-          console.log("User reservation status:", data.reservation);
         } else {
+          console.log("⏳ Reservation expired:", data.reservation);
           setActiveReservation(null);
           setIsExpired(true);
-          console.log("User reservation expired:", data.reservation);
         }
       } else {
+        console.log("ℹ️ No active reservation for user");
         setActiveReservation(null);
-        console.log("No active reservation for user.");
       }
     } catch (err) {
-      console.error("Error fetching user reservation:", err);
+      console.error("❌ Error fetching user reservation:", err?.response?.data || err.message);
     }
   };
 
@@ -125,30 +132,90 @@ const StationDetails = () => {
     const fetchStation = async () => {
       try {
         const token = localStorage.getItem("token");
-        if (!token) throw new Error("Not authenticated");
+
+        const config = {
+          headers: {}
+        };
+
+        if (token) {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
 
         const { data } = await axios.get(
           `http://localhost:3000/maps/get-station/${stationId}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
+          config
         );
 
+        console.log("Station data:", data);
         setStation(data);
+        setError(null);
       } catch (err) {
-        console.error("Error fetching station details:", err);
-        setError("Unable to load station details.");
+        console.error("Error fetching station:", err);
+        
+        if (err.response?.status === 401) {
+          try {
+            const { data } = await axios.get(
+              `http://localhost:3000/maps/get-station/${stationId}`
+            );
+            console.log("Station data:", data);
+            setStation(data);
+            setError(null);
+            return;
+          } catch (retryErr) {
+            console.error("Retry failed:", retryErr);
+          }
+        }
+
+        setError(err.response?.data?.message || "Unable to load station details.");
+        setStation(null);
       } finally {
         setLoading(false);
+        setIsRefreshing(false);
       }
     };
 
     if (stationId) {
       fetchStation();
+
+      const interval = setInterval(() => {
+        fetchStation();
+      }, 5000);
+
+      return () => clearInterval(interval);
     }
   }, [stationId]);
+
+  // Manual refresh function
+  const handleRefreshStation = async () => {
+    setIsRefreshing(true);
+    try {
+      const token = localStorage.getItem("token");
+      const config = {
+        headers: {}
+      };
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+
+      // Add cache buster to force fresh data
+      const timestamp = new Date().getTime();
+      console.log(`🔄 Manual refresh for station: ${stationId} (timestamp: ${timestamp})`);
+      const { data } = await axios.get(
+        `http://localhost:3000/maps/get-station/${stationId}?t=${timestamp}`,
+        config
+      );
+
+      console.log(`✅ Refreshed station data:`, data);
+      console.log(`⏰ Updated at: ${data.updatedAt}`);
+      setStation(data);
+      setError(null);
+    } catch (err) {
+      console.error("❌ Refresh error:", err);
+      setError("Failed to refresh station data");
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const handleConfirmReserve = async () => {
     if (!selectedCharger) {
@@ -167,6 +234,8 @@ const StationDetails = () => {
         reservedAt: new Date().toISOString(),
       };
 
+      console.log(`📡 Making reservation request:`, requestPayload);
+
       const headers = {
         "Content-Type": "application/json",
       };
@@ -179,6 +248,8 @@ const StationDetails = () => {
         requestPayload,
         { headers }
       );
+
+      console.log(`✅ Reservation successful:`, data);
 
       setReservationSuccess({
         chargerType: selectedCharger.key,
@@ -212,6 +283,7 @@ const StationDetails = () => {
         return next;
       });
     } catch (err) {
+      console.error(`❌ Reservation error:`, err?.response?.data || err.message);
       const message =
         err.response?.data?.message || err.message || "Reservation failed";
       setReservationMessage(message);
@@ -223,6 +295,7 @@ const StationDetails = () => {
   const handleCancelReservation = async (overrideReservationId) => {
     const id = overrideReservationId || reservationId || activeReservation?.reservationId || activeReservation?._id;
     if (!id) {
+      console.warn("⚠️ No reservation ID found for cancellation");
       setReservationMessage("No reservation to cancel.");
       return;
     }
@@ -230,6 +303,9 @@ const StationDetails = () => {
     try {
       setReservationLoading(true);
       const token = localStorage.getItem("token") || localStorage.getItem("authToken");
+      
+      console.log(`📡 Cancelling reservation:`, id);
+
       const { data } = await axios.post(
         "http://localhost:3000/reservation/cancel",
         { reservationId: id },
@@ -240,6 +316,8 @@ const StationDetails = () => {
           },
         }
       );
+
+      console.log(`✅ Reservation cancelled:`, data);
 
       setReservationMessage(data.message || "Reservation cancelled.");
       setReservationSuccess(null);
@@ -263,6 +341,7 @@ const StationDetails = () => {
         return next;
       });
     } catch (err) {
+      console.error(`❌ Cancellation error:`, err?.response?.data || err.message);
       const message =
         err.response?.data?.message || err.message || "Cancel failed";
       setReservationMessage(message);
@@ -442,18 +521,28 @@ const StationDetails = () => {
                 Back
               </button>
 
-              {origin && (
+              <div className="flex gap-2">
                 <button
-                  onClick={() =>
-                    navigate(
-                      `/page?latitude=${origin.latitude}&longitude=${origin.longitude}&destinationLat=${station.latitude}&destinationLng=${station.longitude}`
-                    )
-                  }
-                  className="rounded-full bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+                  onClick={handleRefreshStation}
+                  disabled={isRefreshing}
+                  className="rounded-full border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                 >
-                  Show route
+                  <span>{isRefreshing ? "Refreshing..." : "🔄 Refresh"}</span>
                 </button>
-              )}
+
+                {origin && (
+                  <button
+                    onClick={() =>
+                      navigate(
+                        `/page?latitude=${origin.latitude}&longitude=${origin.longitude}&destinationLat=${station.latitude}&destinationLng=${station.longitude}`
+                      )
+                    }
+                    className="rounded-full bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+                  >
+                    Show route
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

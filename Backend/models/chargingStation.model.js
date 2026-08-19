@@ -74,9 +74,11 @@ const chargingStationSchema = new mongoose.Schema({
       // Calculate total available ports across all types
       return Object.values(this.portTypes).reduce((sum, type) => sum + (type.available || 0), 0);
     }
-  },
-  createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now }
-}, { toJSON: { getters: true }, toObject: { getters: true } });
+  }
+}, { 
+  toJSON: { getters: true }, 
+  toObject: { getters: true },
+  timestamps: true  // Auto-update createdAt and updatedAt
+});
 
 module.exports = mongoose.model('ChargingStation', chargingStationSchema);

@@ -161,10 +161,9 @@ const LocationSearchPanel = ({ setPanelOpen, setSelect, userLocation, setMicOn }
       {suggestions.map((elem, idx) => (
         <div
           key={idx}
-          onClick={() => handleCardClick(elem)}
-          className="flex gap-4 w-full border-2 p-3 bg-white border-slate-500 active:border-black rounded-xl items-center my-2 justify-between cursor-pointer"
+          className="flex gap-4 w-full border-2 p-3 bg-white border-slate-500 active:border-black rounded-xl items-center my-2 justify-between"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-1">
             <div className="h-16 w-16 rounded-3xl overflow-hidden bg-slate-100">
               <img
                 className="h-full w-full object-cover"
@@ -175,22 +174,22 @@ const LocationSearchPanel = ({ setPanelOpen, setSelect, userLocation, setMicOn }
                 }}
               />
             </div>
-            <div>
+            <div className="flex-1">
               <h4
-                className="font-bold text-xl text-blue-800 hover:underline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleStationDetails(elem);
-                }}
+                className="font-bold text-xl text-blue-800 hover:underline cursor-pointer"
+                onClick={() => handleStationDetails(elem)}
               >
                 {elem.name}
               </h4>
               <p className="text-xs text-slate-500 mt-1">
-                Tap name for details, card for route
+                Tap name for details
               </p>
             </div>
           </div>
-          <div className="text-right">
+          <div 
+            className="text-right cursor-pointer hover:bg-slate-100 p-2 rounded-lg transition"
+            onClick={() => handleCardClick(elem)}
+          >
             <h4 className="font-semibold text-sm">
               {elem.portsAvailable} Ports
             </h4>

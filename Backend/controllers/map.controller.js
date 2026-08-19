@@ -9,11 +9,25 @@ const normalizeStationPortTypes = (stationObj) => {
 
     for (const [typeKey, portType] of Object.entries(stationObj.portTypes)) {
         if (!portType) continue;
+
         const locks = Array.isArray(portType.locks) ? portType.locks : [];
-        const activeLocks = locks.filter(lock => lock.expiresAt ? new Date(lock.expiresAt) > now : true);
-        portType.available = Math.max(0, (portType.total || 0) - activeLocks.length);
+        const activeLocks = locks.filter(lock => lock && lock.expiresAt ? new Date(lock.expiresAt) > now : true);
+
+        const fallbackAvailable = Math.max(0, (portType.total || 0) - activeLocks.length);
+
+        // Preserve the actual availability sent by the ESP32/DB payload.
+        // Only compute a fallback when the value is missing.
+        portType.available =
+            typeof portType.available === 'number'
+                ? portType.available
+                : fallbackAvailable;
     }
 };
+
+const getCalculatedPortsAvailable = (portTypes = {}) => Object.values(portTypes).reduce(
+    (sum, type) => sum + (Number(type?.available) || 0),
+    0
+);
 
 module.exports.getNearestLocations = async (req, res, next) => {
     try {
@@ -35,10 +49,7 @@ module.exports.getNearestLocations = async (req, res, next) => {
             normalizeStationPortTypes(stationObj);
             
             // Calculate total available ports from portTypes
-            const totalAvailable = Object.values(stationObj.portTypes || {}).reduce(
-                (sum, type) => sum + (type.available || 0),
-                0
-            );
+            const totalAvailable = getCalculatedPortsAvailable(stationObj.portTypes || {});
 
             return {
                 ...stationObj,
@@ -62,18 +73,51 @@ module.exports.updateStation = async (req, res, next) => {
         return res.status(400).json({ errors: errors.array() });
     }
 
-    const { name, latitude, longitude, portsAvailable } = req.body;
+    const { stationId, name, latitude, longitude, portsAvailable, portTypes } = req.body;
 
     try {
-        const station = await ChargingStation.findOneAndUpdate(
-            { name },
-            { latitude, longitude, portsAvailable },
-            { new: true, upsert: true } // Create the document if it doesn't exist
+        console.log('\n📝 [DB UPDATE] Station Update Request');
+        console.log(`📍 Timestamp: ${new Date().toISOString()}`);
+        console.log(`🔑 Station ID: ${stationId}`);
+        console.log(`📝 Name: ${name}`);
+        console.log(`📌 Coordinates: ${latitude}, ${longitude}`);
+        console.log(`🔌 Ports Available: ${portsAvailable}`);
+        if (portTypes) {
+            console.log(`🔋 Port Types Being Updated:`);
+            Object.entries(portTypes).forEach(([type, data]) => {
+                console.log(`   - ${type}: ${data.available}/${data.total} available`);
+            });
+        }
+
+        const updateData = {
+            name,
+            latitude,
+            longitude,
+            portsAvailable
+        };
+
+        // Only update portTypes if provided
+        if (portTypes) {
+            updateData.portTypes = portTypes;
+        }
+
+        // Find by stationId (_id) and update
+        const station = await ChargingStation.findByIdAndUpdate(
+            stationId,
+            updateData,
+            { new: true, runValidators: true }
         );
 
+        if (!station) {
+            console.log(`❌ [DB ERROR] Station not found: ${stationId}`);
+            return res.status(404).json({ message: 'Station not found' });
+        }
+
+        console.log(`✅ [DB SUCCESS] Station updated successfully`);
+        console.log(`📊 Updated Data: ${JSON.stringify(station, null, 2)}\n`);
         res.status(200).json(station);
     } catch (err) {
-        console.error(err);
+        console.error(`❌ [DB ERROR] Station update failed:`, err);
         res.status(500).json({ message: 'Internal server error' });
     }
 };
@@ -99,6 +143,12 @@ module.exports.saveStation = async (req, res, next) => {
     const { name, latitude, longitude, portsAvailable } = req.body;
 
     try {
+        console.log('\n📝 [DB CREATE] New Station Creation Request');
+        console.log(`📍 Timestamp: ${new Date().toISOString()}`);
+        console.log(`📝 Name: ${name}`);
+        console.log(`📌 Coordinates: ${latitude}, ${longitude}`);
+        console.log(`🔌 Ports Available: ${portsAvailable}`);
+
         const station = new ChargingStation({
             name,
             latitude,
@@ -107,9 +157,11 @@ module.exports.saveStation = async (req, res, next) => {
         });
 
         await station.save();
+        console.log(`✅ [DB SUCCESS] New station created with ID: ${station._id}`);
+        console.log(`📊 Station Data: ${JSON.stringify(station, null, 2)}\n`);
         res.status(201).json(station);
     } catch (err) {
-        console.error(err);
+        console.error(`❌ [DB ERROR] Station creation failed:`, err);
         res.status(500).json({ message: 'Internal server error' });
     }
 };
@@ -122,11 +174,7 @@ module.exports.getStations = async (req, res, next) => {
             const stationObj = station.toObject();
             normalizeStationPortTypes(stationObj);
             
-            // Calculate total available ports from portTypes
-            const totalAvailable = Object.values(stationObj.portTypes || {}).reduce(
-                (sum, type) => sum + (type.available || 0),
-                0
-            );
+            const totalAvailable = getCalculatedPortsAvailable(stationObj.portTypes || {});
             
             return {
                 ...stationObj,
@@ -146,8 +194,20 @@ module.exports.updatePortAvailability = async (req, res, next) => {
         const { stationId, portTypes } = req.body;
 
         if (!stationId || !portTypes) {
+            console.log(`⚠️  [DB VALIDATION] Missing required fields: stationId=${stationId}, portTypes=${portTypes}`);
             return res.status(400).json({ message: 'stationId and portTypes are required' });
         }
+
+        console.log('\n📝 [DB UPDATE] Port Availability Update Request');
+        console.log(`📍 Timestamp: ${new Date().toISOString()}`);
+        console.log(`🔑 Station ID: ${stationId}`);
+        console.log(`🔋 Updated Port Types:`);
+        Object.entries(portTypes).forEach(([type, data]) => {
+            console.log(`   - ${type}: ${data.available}/${data.total} available`);
+            if (data.locks && data.locks.length > 0) {
+                console.log(`     └─ Active locks: ${data.locks.length}`);
+            }
+        });
 
         // Update only the portTypes availability data
         const station = await ChargingStation.findByIdAndUpdate(
@@ -157,16 +217,19 @@ module.exports.updatePortAvailability = async (req, res, next) => {
         );
 
         if (!station) {
+            console.log(`❌ [DB ERROR] Station not found for update: ${stationId}`);
             return res.status(404).json({ message: 'Station not found' });
         }
 
+        console.log(`✅ [DB SUCCESS] Port availability updated successfully`);
+        console.log(`📊 Total Available Ports: ${Object.values(portTypes).reduce((sum, t) => sum + (t.available || 0), 0)}\n`);
         res.status(200).json({ 
             success: true, 
             message: 'Port availability updated',
             station 
         });
     } catch (err) {
-        console.error('Error updating port availability:', err);
+        console.error(`❌ [DB ERROR] Port availability update failed:`, err);
         res.status(500).json({ message: 'Internal server error' });
     }
 };
@@ -184,16 +247,16 @@ module.exports.getStationById = async (req, res, next) => {
         const stationObj = station.toObject();
         normalizeStationPortTypes(stationObj);
         
-        // Calculate total available ports from portTypes
-        const totalAvailable = Object.values(stationObj.portTypes || {}).reduce(
-            (sum, type) => sum + (type.available || 0),
-            0
-        );
+        const totalAvailable = getCalculatedPortsAvailable(stationObj.portTypes || {});
 
-        res.status(200).json({
+        const responsePayload = {
             ...stationObj,
             portsAvailable: totalAvailable
-        });
+        };
+
+        console.log('GET /maps/get-station response:', JSON.stringify(responsePayload, null, 2));
+
+        res.status(200).json(responsePayload);
     } catch (err) {
         console.error('Error fetching station by ID:', err);
         res.status(500).json({ message: 'Internal server error' });
