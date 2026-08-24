@@ -8,6 +8,8 @@ import UserProtectWrapper from "./pages/UserProtectWrapper";
 import UserLogout from "./pages/UserLogout";
 import Page from "./pages/Page";
 import StationDetails from "./pages/StationDetails";
+import ReservationHist from "./pages/Reservationhist";
+import Subscribe from "./pages/Subscribe";
 
 const App = () => {
   return (
@@ -31,6 +33,24 @@ const App = () => {
           element={
             <UserProtectWrapper>
               <Home />
+            </UserProtectWrapper>
+          }
+        />
+
+        <Route
+          path="/home/reservation-history"
+          element={
+            <UserProtectWrapper>
+              <ReservationHist />
+            </UserProtectWrapper>
+          }
+        />
+
+        <Route
+          path="/home/subscribe"
+          element={
+            <UserProtectWrapper>
+              <Subscribe />
             </UserProtectWrapper>
           }
         />

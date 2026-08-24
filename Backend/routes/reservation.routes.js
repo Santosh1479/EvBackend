@@ -18,6 +18,10 @@ router.post('/cancel', authMiddleware.authUser, reservationController.cancelRese
 // Complete a reservation (authenticated)
 router.post('/complete', authMiddleware.authUser, reservationController.completeReservation);
 
+// ESP success callback: mark the user's active reservation as complete
+router.post('/success/:userId', reservationController.completeUserReservation);
+router.post('/success/:user_id', reservationController.completeUserReservation);
+
 // ESP polling endpoint: active station reservations (open, no auth required)
 router.get('/esp', reservationController.getStationReservations);
 router.get('/esp-data', reservationController.getStationReservations);

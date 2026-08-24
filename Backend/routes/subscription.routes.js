@@ -6,8 +6,8 @@ const authMiddleware = require('../middlewares/auth.middleware');
 // Get all subscription plans (public)
 router.get('/plans', subscriptionController.getSubscriptionPlans);
 
-// Subscribe to a plan (public for now, but should be authenticated)
-router.post('/subscribe', subscriptionController.subscribe);
+// Subscribe to a plan (authenticated)
+router.post('/subscribe', authMiddleware.authUser, subscriptionController.subscribe);
 
 // Get subscription status (authenticated)
 router.get('/status', authMiddleware.authUser, subscriptionController.getSubscriptionStatus);

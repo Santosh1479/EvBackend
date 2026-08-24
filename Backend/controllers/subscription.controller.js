@@ -39,7 +39,12 @@ module.exports.getSubscriptionPlans = async (req, res) => {
 
 module.exports.subscribe = async (req, res) => {
   try {
-    const { userId, plan } = req.body;
+    const userId = req.user?._id || req.body.userId;
+    const { plan } = req.body;
+
+    if (!userId) {
+      return res.status(400).json({ message: 'User ID is required' });
+    }
 
     if (!plan || !SUBSCRIPTION_PLANS[plan]) {
       return res.status(400).json({ message: 'Invalid subscription plan' });

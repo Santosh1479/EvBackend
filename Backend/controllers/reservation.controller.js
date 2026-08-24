@@ -62,6 +62,13 @@ module.exports.reservePort = async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
+    const hasValidSubscription = user.subscription?.isSubscribed && user.subscription.expiryDate && new Date(user.subscription.expiryDate) > new Date();
+    if (!hasValidSubscription) {
+      return res.status(403).json({
+        message: 'A valid subscription is required to reserve a charging port. Please subscribe from the app menu first.'
+      });
+    }
+
     if (user.reservation?.status === 'active' && user.reservation.expiresAt > new Date()) {
       return res.status(403).json({
         message: 'You already have an active reservation. Cancel it or wait until it expires before reserving another port.',
@@ -82,7 +89,35 @@ module.exports.reservePort = async (req, res) => {
       return res.status(400).json({ message: `Charger type ${chargerType} is not supported by the station` });
     }
 
-    console.log(`🔌 Station ${stationId} - ${chargerType}: ${stationPort.available}/${stationPort.total} available`);
+    station.portTypes[chargerType].locks = station.portTypes[chargerType].locks || [];
+    const usedPortNumbers = new Set(
+      (station.portTypes[chargerType].locks || []).map((lock) => lock.portNumber)
+    );
+
+    let portNumber;
+    if (chargerType === 'type2') {
+      portNumber = 2;
+      if (usedPortNumbers.has(portNumber)) {
+        return res.status(409).json({
+          message: 'Type 2 port 2 is already reserved',
+          availablePorts: 0,
+          chargerType
+        });
+      }
+    } else {
+      portNumber = 1;
+      while (portNumber <= (stationPort.total || 0) && usedPortNumbers.has(portNumber)) {
+        portNumber += 1;
+      }
+
+      if (portNumber > (stationPort.total || 0)) {
+        return res.status(409).json({
+          message: `No free ${chargerType} ports available at this station`,
+          availablePorts: 0,
+          chargerType
+        });
+      }
+    }
 
     if (stationPort.available <= 0) {
       return res.status(409).json({
@@ -94,7 +129,6 @@ module.exports.reservePort = async (req, res) => {
 
     const reservedAtDate = reservedAt ? new Date(reservedAt) : new Date();
     const expiresAt = new Date(reservedAtDate.getTime() + LOCK_DURATION_MS);
-    const portNumber = stationPort.total - stationPort.available + 1;
 
     // Create reservation and lock one port
     const reservation = new PortReservation({
@@ -123,9 +157,8 @@ module.exports.reservePort = async (req, res) => {
     await user.save();
     console.log('✅ User profile updated with reservation');
 
-    station.portTypes[chargerType].available = Math.max(0, stationPort.available - 1);
-    station.portTypes[chargerType].locks = station.portTypes[chargerType].locks || [];
-    station.portTypes[chargerType].locks.push({
+    // Build lock object to push
+    const lockObj = {
       reservationId: reservation._id,
       userId: user._id,
       portNumber,
@@ -133,26 +166,42 @@ module.exports.reservePort = async (req, res) => {
       expiresAt,
       occupied: false,
       lastSeenAt: null
-    });
-    
-    // Mark portTypes as modified so Mongoose saves the changes
-    station.markModified('portTypes');
-    
-    station.portsAvailable = Object.values(station.portTypes).reduce(
+    };
+
+    // Use an atomic update to push the lock into the correct nested array
+    // and decrement the available count for that charger type. This avoids
+    // accidental mutation of the wrong nested path and keeps DB consistent.
+    const updateOps = {
+      $push: {
+        [`portTypes.${chargerType}.locks`]: lockObj
+      },
+      $inc: {
+        [`portTypes.${chargerType}.available`]: -1
+      },
+      $set: {
+        updatedAt: new Date()
+      }
+    };
+
+    const updatedStation = await ChargingStation.findByIdAndUpdate(
+      stationId,
+      updateOps,
+      { new: true }
+    );
+
+    if (!updatedStation) {
+      throw new Error('Failed to update station with reservation lock');
+    }
+
+    // Recompute portsAvailable from authoritative data in DB to avoid drift
+    updatedStation.portsAvailable = Object.values(updatedStation.portTypes).reduce(
       (sum, type) => sum + (type.available || 0),
       0
     );
-    station.updatedAt = new Date();
-    
-    const savedStation = await station.save();
-    
-    if (!savedStation) {
-      throw new Error('Failed to save station to database');
-    }
-    
-    console.log(`✅ Station ${stationId} database saved successfully`);
-    console.log(`✅ Station ${stationId} updated - ${chargerType} now has ${station.portTypes[chargerType].available}/${station.portTypes[chargerType].total} available`);
-    console.log(`📊 Total ports available: ${station.portsAvailable}`);
+    await updatedStation.save();
+
+    console.log(`✅ Station ${stationId} updated and lock pushed into ${chargerType}`);
+    console.log(`📊 Total ports available: ${updatedStation.portsAvailable}`);
 
     res.status(201).json({
       success: true,
@@ -419,8 +468,7 @@ module.exports.getUserReservations = async (req, res) => {
 
     const reservations = await PortReservation.find({
       userId,
-      status: 'active',
-      expiresAt: { $gt: new Date() }
+      status: { $in: ['active', 'completed', 'expired', 'cancelled'] }
     })
       .populate('stationId')
       .sort({ reservedAt: -1 });
@@ -457,11 +505,93 @@ module.exports.completeReservation = async (req, res) => {
     reservation.status = 'completed';
     await reservation.save();
 
+    await clearUserReservationForReservation(reservation);
+
     res.status(200).json({
       success: true,
       message: 'Reservation marked as completed'
     });
   } catch (error) {
+    res.status(500).json({ message: 'Error completing reservation', error: error.message });
+  }
+};
+
+const clearUserReservationForReservation = async (reservation) => {
+  if (!reservation?.userId) return;
+
+  const user = await userModel.findById(reservation.userId);
+  if (!user || !user.reservation) return;
+
+  const matchesReservationId = user.reservation.reservationId?.toString() === reservation._id?.toString();
+  const matchesStationAndPort = user.reservation.stationId?.toString() === reservation.stationId?.toString() &&
+    user.reservation.portNumber === reservation.portNumber;
+
+  if (matchesReservationId || matchesStationAndPort) {
+    user.reservation = null;
+    await user.save();
+    console.log('✅ User active reservation cleared after completion');
+  }
+};
+
+module.exports.completeUserReservation = async (req, res) => {
+  try {
+    const userId = req.params.userId || req.params.user_id || req.body.userId;
+
+    if (!userId) {
+      return res.status(400).json({ message: 'User ID required' });
+    }
+
+    const reservations = await PortReservation.find({
+      userId,
+      status: 'active'
+    }).sort({ reservedAt: -1 });
+
+    if (!reservations.length) {
+      return res.status(404).json({
+        success: false,
+        message: 'No active reservation found for this user.'
+      });
+    }
+
+    const completedReservations = [];
+
+    for (const reservation of reservations) {
+      reservation.status = 'completed';
+      await reservation.save();
+      completedReservations.push(reservation._id);
+
+      await clearUserReservationForReservation(reservation);
+
+      const station = await ChargingStation.findById(reservation.stationId);
+      if (station) {
+        const portType = station.portTypes?.[reservation.chargerType];
+        if (portType && Array.isArray(portType.locks)) {
+          const lockIndex = portType.locks.findIndex(
+            (lock) => lock.reservationId?.toString() === reservation._id.toString()
+          );
+
+          if (lockIndex >= 0) {
+            portType.locks.splice(lockIndex, 1);
+            portType.available = Math.min(portType.total, (portType.available || 0) + 1);
+            station.markModified('portTypes');
+            station.portsAvailable = Object.values(station.portTypes).reduce(
+              (sum, type) => sum + (type.available || 0),
+              0
+            );
+            station.updatedAt = new Date();
+            await station.save();
+          }
+        }
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Reservation marked as completed successfully',
+      completedReservations
+    });
+  } catch (error) {
+    console.error('completeUserReservation error', error);
     res.status(500).json({ message: 'Error completing reservation', error: error.message });
   }
 };

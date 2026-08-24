@@ -463,7 +463,7 @@ const StationDetails = () => {
                     }}
                     className={`flex items-center gap-4 rounded-2xl border p-4 transition ${canReserve ? 'cursor-pointer border-blue-300 bg-white hover:border-blue-500 hover:bg-blue-50' : 'cursor-not-allowed border-slate-200 bg-slate-100'} `}
                   >
-                    <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-3xl bg-slate-100">
+                    <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-3xl bg-slate-100 relative">
                       <img
                         className="h-full w-full object-cover"
                         src={type.image}
@@ -472,6 +472,13 @@ const StationDetails = () => {
                           e.currentTarget.src = "/icons/placeholder.png";
                         }}
                       />
+                      {isReserved && (
+                        <div className="absolute inset-0 flex items-end justify-center bg-black/35 p-1">
+                          <span className="rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-slate-800">
+                            {type.label} • Port {activeReservation?.portNumber || 2}
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
