@@ -21,6 +21,8 @@ const normalizeStationPortTypes = (stationObj) => {
             typeof portType.available === 'number'
                 ? portType.available
                 : fallbackAvailable;
+
+        portType.locks = activeLocks;
     }
 };
 
@@ -37,6 +39,10 @@ module.exports.getNearestLocations = async (req, res, next) => {
         console.log(`Origin: ${originLat}, ${originLng}`);
 
         const stations = await ChargingStation.find();
+        for (const station of stations) {
+            await pruneExpiredLocksFromStation(station);
+        }
+
         const distances = stations.map(station => {
             const distance = haversine(
                 { latitude: originLat, longitude: originLng },
@@ -65,7 +71,6 @@ module.exports.getNearestLocations = async (req, res, next) => {
         res.status(500).json({ error: 'Internal Server Error' });
     }
 };
-
 
 module.exports.updateStation = async (req, res, next) => {
     const errors = validationResult(req);
@@ -169,7 +174,10 @@ module.exports.saveStation = async (req, res, next) => {
 module.exports.getStations = async (req, res, next) => {
     try {
         const stations = await ChargingStation.find();
-        
+        for (const station of stations) {
+            await pruneExpiredLocksFromStation(station);
+        }
+
         const stationsWithCalculated = stations.map(station => {
             const stationObj = station.toObject();
             normalizeStationPortTypes(stationObj);
@@ -244,6 +252,8 @@ module.exports.getStationById = async (req, res, next) => {
             return res.status(404).json({ message: 'Station not found' });
         }
 
+        await pruneExpiredLocksFromStation(station);
+
         const stationObj = station.toObject();
         normalizeStationPortTypes(stationObj);
         
@@ -261,4 +271,33 @@ module.exports.getStationById = async (req, res, next) => {
         console.error('Error fetching station by ID:', err);
         res.status(500).json({ message: 'Internal server error' });
     }
+};
+
+const pruneExpiredLocksFromStation = async (station) => {
+    if (!station?.portTypes) return false;
+
+    const now = new Date();
+    let changed = false;
+
+    for (const typeKey of Object.keys(station.portTypes)) {
+        const portType = station.portTypes[typeKey];
+        if (!portType || !Array.isArray(portType.locks)) continue;
+
+        const activeLocks = portType.locks.filter(lock => lock && lock.expiresAt && new Date(lock.expiresAt) > now);
+        if (activeLocks.length !== portType.locks.length) {
+            portType.locks = activeLocks;
+            portType.available = Math.max(0, (portType.total || 0) - activeLocks.length);
+            changed = true;
+        }
+    }
+
+    if (changed) {
+        station.portsAvailable = Object.values(station.portTypes).reduce(
+            (sum, type) => sum + (Number(type?.available) || 0),
+            0
+        );
+        await station.save();
+    }
+
+    return changed;
 };

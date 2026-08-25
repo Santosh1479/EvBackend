@@ -89,36 +89,6 @@ module.exports.reservePort = async (req, res) => {
       return res.status(400).json({ message: `Charger type ${chargerType} is not supported by the station` });
     }
 
-    station.portTypes[chargerType].locks = station.portTypes[chargerType].locks || [];
-    const usedPortNumbers = new Set(
-      (station.portTypes[chargerType].locks || []).map((lock) => lock.portNumber)
-    );
-
-    let portNumber;
-    if (chargerType === 'type2') {
-      portNumber = 2;
-      if (usedPortNumbers.has(portNumber)) {
-        return res.status(409).json({
-          message: 'Type 2 port 2 is already reserved',
-          availablePorts: 0,
-          chargerType
-        });
-      }
-    } else {
-      portNumber = 1;
-      while (portNumber <= (stationPort.total || 0) && usedPortNumbers.has(portNumber)) {
-        portNumber += 1;
-      }
-
-      if (portNumber > (stationPort.total || 0)) {
-        return res.status(409).json({
-          message: `No free ${chargerType} ports available at this station`,
-          availablePorts: 0,
-          chargerType
-        });
-      }
-    }
-
     if (stationPort.available <= 0) {
       return res.status(409).json({
         message: `No ${chargerType} ports available at this station`,
@@ -129,6 +99,7 @@ module.exports.reservePort = async (req, res) => {
 
     const reservedAtDate = reservedAt ? new Date(reservedAt) : new Date();
     const expiresAt = new Date(reservedAtDate.getTime() + LOCK_DURATION_MS);
+    const portNumber = stationPort.total - stationPort.available + 1;
 
     // Create reservation and lock one port
     const reservation = new PortReservation({
@@ -168,40 +139,25 @@ module.exports.reservePort = async (req, res) => {
       lastSeenAt: null
     };
 
-    // Use an atomic update to push the lock into the correct nested array
-    // and decrement the available count for that charger type. This avoids
-    // accidental mutation of the wrong nested path and keeps DB consistent.
-    const updateOps = {
-      $push: {
-        [`portTypes.${chargerType}.locks`]: lockObj
-      },
-      $inc: {
-        [`portTypes.${chargerType}.available`]: -1
-      },
-      $set: {
-        updatedAt: new Date()
-      }
-    };
+    station.portTypes[chargerType].available = Math.max(0, (station.portTypes[chargerType].available || 0) - 1);
+    station.portTypes[chargerType].locks = station.portTypes[chargerType].locks || [];
+    station.portTypes[chargerType].locks.push(lockObj);
 
-    const updatedStation = await ChargingStation.findByIdAndUpdate(
-      stationId,
-      updateOps,
-      { new: true }
-    );
-
-    if (!updatedStation) {
-      throw new Error('Failed to update station with reservation lock');
-    }
-
-    // Recompute portsAvailable from authoritative data in DB to avoid drift
-    updatedStation.portsAvailable = Object.values(updatedStation.portTypes).reduce(
+    station.markModified('portTypes');
+    station.portsAvailable = Object.values(station.portTypes).reduce(
       (sum, type) => sum + (type.available || 0),
       0
     );
-    await updatedStation.save();
+    station.updatedAt = new Date();
+
+    const savedStation = await station.save();
+
+    if (!savedStation) {
+      throw new Error('Failed to save station to database');
+    }
 
     console.log(`✅ Station ${stationId} updated and lock pushed into ${chargerType}`);
-    console.log(`📊 Total ports available: ${updatedStation.portsAvailable}`);
+    console.log(`📊 Total ports available: ${savedStation.portsAvailable}`);
 
     res.status(201).json({
       success: true,

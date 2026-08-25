@@ -2,26 +2,16 @@ const userModel = require('../models/user.models');
 
 // Subscription plans with details
 const SUBSCRIPTION_PLANS = {
-  basic: {
-    name: 'Basic',
-    price: 99,
-    duration: 30, // days
-    features: [
-      'Basic charging station access',
-      'Limited live tracking',
-      'Email support'
-    ]
-  },
   premium: {
     name: 'Premium',
     price: 299,
     duration: 30, // days
     features: [
       'Unlimited charging station access',
-      'Real-time live tracking',
       'Priority support',
       'Route optimization',
-      'Charging history analytics'
+      'Charging history analytics',
+      'Can reserve charging stations in advance'
     ]
   }
 };
